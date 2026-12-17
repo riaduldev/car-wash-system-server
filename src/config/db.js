@@ -1,34 +1,37 @@
 import { MongoClient } from "mongodb";
 import { env } from "./env.js";
 
-let client;
-let db;
+const client = new MongoClient(env.mongoUri);
+const db = client.db("car-wash-system");
+let connectionPromise;
 
 /**
  * Connect once at startup and reuse the connection everywhere.
- * Call getDB() inside routes to access collections.
  */
 export async function connectDB() {
-  if (db) return db;
-
-  client = new MongoClient(env.mongoUri);
-  await client.connect();
-  db = client.db("car-wash-system");
-
-  console.log("MongoDB connected");
-  return db;
-}
-
-export function getDB() {
-  if (!db) {
-    throw new Error("Database is not connected yet. Call connectDB() first.");
+  if (!connectionPromise) {
+    connectionPromise = client
+      .connect()
+      .then(() => {
+        console.log("MongoDB connected");
+        return db;
+      })
+      .catch((error) => {
+        connectionPromise = undefined;
+        throw error;
+      });
   }
-  return db;
+
+  return connectionPromise;
 }
+
+/** Collection handles can be created before the client connects. */
+export const usersCollection = db.collection("users");
+export const servicesCollection = db.collection("services");
+export const bookingCollection = db.collection("bookings");
 
 /** Only used for tests / graceful shutdown. */
 export async function disconnectDB() {
-  await client?.close();
-  client = undefined;
-  db = undefined;
+  await client.close();
+  connectionPromise = undefined;
 }

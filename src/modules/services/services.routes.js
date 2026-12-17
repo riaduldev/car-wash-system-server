@@ -1,13 +1,21 @@
 import { Router } from "express";
-import { getDB } from "../../config/db.js";
+import { servicesCollection } from "../../config/db.js";
 import { sendSuccess } from "../../utils/response.js";
 
-const router = Router();
+const serviceRouter = Router();
+
+
+serviceRouter.post('/', async (req, res) => {
+  const data = req.body;
+  const result = await servicesCollection.insertOne(data);
+  return sendSuccess(res, result, "Service created");
+});
+
 
 /** GET /services - public list of car wash services. */
-router.get("/", async (req, res) => {
-  const services = await getDB().collection("services").find({}).toArray();
+serviceRouter.get("/", async (req, res) => {
+  const services = await servicesCollection.find({}).toArray();
   return sendSuccess(res, services, "Services loaded");
 });
 
-export default router;
+export default serviceRouter;
