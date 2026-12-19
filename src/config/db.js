@@ -26,7 +26,9 @@ export async function connectDB() {
 }
 
 /** Collection handles can be created before the client connects. */
-export const usersCollection = db.collection("users");
+
+// Better Auth manages this user document (role, branch, ...).
+export const userCollection = db.collection("user");
 export const servicesCollection = db.collection("services");
 export const bookingCollection = db.collection("bookings");
 

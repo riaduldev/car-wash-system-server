@@ -1,0 +1,108 @@
+import { Router } from "express";
+import { ObjectId } from "mongodb";
+import { bookingCollection, servicesCollection } from "../../config/db.js";
+import { env } from "../../config/env.js";
+import { stripe } from "../../config/stripe.js";
+import { verifyToken } from "../../middleware/auth.middleware.js";
+import { ApiError } from "../../utils/api-error.js";
+import { sendSuccess } from "../../utils/response.js";
+
+const router = Router();
+
+/**
+ * POST /payments/create-checkout-session
+ * Body: { serviceId }
+ *
+ * Signed-in users only. The booking's owner comes from the verified
+ * token (req.user), never from the body.
+ *
+ * 1. service ta database e ache kina dekhi
+ * 2. ekta pending booking create kori
+ * 3. Stripe Checkout session bani
+ * 4. checkout URL client ke return kori (client oikane redirect korbe)
+ */
+router.post("/create-checkout-session", verifyToken, async (req, res) => {
+  const { serviceId } = req.body;
+
+  if (!serviceId || !ObjectId.isValid(serviceId)) {
+    throw new ApiError(400, "A valid serviceId is required");
+  }
+
+  const service = await servicesCollection.findOne({
+    _id: new ObjectId(serviceId),
+  });
+
+  if (!service) {
+    throw new ApiError(404, "Service not found");
+  }
+  if (typeof service.price !== "number" || service.price <= 0) {
+    throw new ApiError(400, "Service has an invalid price");
+  }
+
+  const now = new Date();
+
+  // Simple booking document (see AGENTS.md for the field list).
+  const booking = {
+    userId: req.user.id,
+    userEmail: req.user.email,
+    serviceId: service._id.toString(),
+    serviceName: service.name,
+    branch: service.branch,
+    bookingDate: null,
+    slot: null,
+    paymentStatus: "pending",
+    bookingStatus: "pending",
+    stripeSessionId: null,
+    stripePaymentIntentId: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const bookingResult = await bookingCollection.insertOne(booking);
+
+  let session;
+  try {
+    session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product_data: {
+              name: service.name,
+              description: service.description,
+            },
+            // Stripe expects the smallest currency unit (cents) as an integer.
+            unit_amount: Math.round(service.price * 100),
+          },
+          quantity: 1,
+        },
+      ],
+      success_url: `${env.clientOrigin}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${env.clientOrigin}/booking/cancel`,
+      metadata: {
+        // Metadata values must be strings.
+        bookingId: bookingResult.insertedId.toString(),
+        serviceId: service._id.toString(),
+      },
+    });
+  } catch (error) {
+    // Stripe fail korle pending booking ta rekhe na dei.
+    await bookingCollection.deleteOne({ _id: bookingResult.insertedId });
+    throw error;
+  }
+
+  // Keep the Stripe session on the booking so the webhook can find it.
+  await bookingCollection.updateOne(
+    { _id: bookingResult.insertedId },
+    { $set: { stripeSessionId: session.id, updatedAt: new Date() } },
+  );
+
+  return sendSuccess(
+    res,
+    { checkoutUrl: session.url },
+    "Checkout session created",
+  );
+});
+
+export default router;
