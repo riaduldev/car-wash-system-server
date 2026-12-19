@@ -6,6 +6,10 @@ import { stripe } from "../../config/stripe.js";
 import { verifyToken } from "../../middleware/auth.middleware.js";
 import { ApiError } from "../../utils/api-error.js";
 import { sendSuccess } from "../../utils/response.js";
+import {
+  findBookingForUser,
+  syncBookingWithSession,
+} from "./payments.helpers.js";
 
 const router = Router();
 
@@ -82,7 +86,7 @@ router.post("/create-checkout-session", verifyToken, async (req, res) => {
         },
       ],
       success_url: `${env.clientOrigin}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${env.clientOrigin}/booking/cancel`,
+      cancel_url: `${env.clientOrigin}/booking/cancel?session_id={CHECKOUT_SESSION_ID}`,
       metadata: {
         // Metadata values must be strings.
         bookingId: bookingResult.insertedId.toString(),
@@ -106,6 +110,53 @@ router.post("/create-checkout-session", verifyToken, async (req, res) => {
     { checkoutUrl: session.url },
     "Checkout session created",
   );
+});
+
+/**
+ * POST /payments/verify-session
+ * Body: { sessionId }
+ *
+ * Called by /booking/success: asks Stripe for the session and updates
+ * the booking, so the page is correct even if the webhook is late
+ * (or not configured in local development).
+ */
+router.post("/verify-session", verifyToken, async (req, res) => {
+  const { sessionId } = req.body;
+  const booking = await findBookingForUser(sessionId, req.user);
+
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  await syncBookingWithSession(session);
+
+  const updated = await bookingCollection.findOne({ _id: booking._id });
+  return sendSuccess(res, updated, "Booking verified");
+});
+
+/**
+ * POST /payments/cancel-session
+ * Body: { sessionId }
+ *
+ * Called by /booking/cancel: marks a pending booking as cancelled.
+ */
+router.post("/cancel-session", verifyToken, async (req, res) => {
+  const { sessionId } = req.body;
+  const booking = await findBookingForUser(sessionId, req.user);
+
+  // Never cancel a booking that was already paid.
+  if (booking.paymentStatus === "pending") {
+    await bookingCollection.updateOne(
+      { _id: booking._id },
+      {
+        $set: {
+          paymentStatus: "cancelled",
+          bookingStatus: "cancelled",
+          updatedAt: new Date(),
+        },
+      },
+    );
+  }
+
+  const updated = await bookingCollection.findOne({ _id: booking._id });
+  return sendSuccess(res, updated, "Booking cancelled");
 });
 
 export default router;

@@ -1,6 +1,6 @@
-import { bookingCollection } from "../../config/db.js";
 import { env } from "../../config/env.js";
 import { stripe } from "../../config/stripe.js";
+import { syncBookingWithSession } from "./payments.helpers.js";
 
 /**
  * POST /payments/webhook
@@ -32,40 +32,13 @@ export async function stripeWebhook(req, res) {
       .json({ success: false, message: `Webhook error: ${error.message}` });
   }
 
-  // Payment complete: mark the booking as paid.
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object;
-
-    await bookingCollection.updateOne(
-      { stripeSessionId: session.id },
-      {
-        $set: {
-          paymentStatus: "paid",
-          bookingStatus: "confirmed",
-          stripePaymentIntentId:
-            typeof session.payment_intent === "string"
-              ? session.payment_intent
-              : (session.payment_intent?.id ?? null),
-          updatedAt: new Date(),
-        },
-      },
-    );
-  }
-
-  // The user closed the checkout without paying.
-  if (event.type === "checkout.session.expired") {
-    const session = event.data.object;
-
-    await bookingCollection.updateOne(
-      { stripeSessionId: session.id },
-      {
-        $set: {
-          paymentStatus: "cancelled",
-          bookingStatus: "cancelled",
-          updatedAt: new Date(),
-        },
-      },
-    );
+  // Payment completed, or the checkout expired: copy Stripe's state
+  // onto the booking.
+  if (
+    event.type === "checkout.session.completed" ||
+    event.type === "checkout.session.expired"
+  ) {
+    await syncBookingWithSession(event.data.object);
   }
 
   // Always answer quickly so Stripe stops retrying.
