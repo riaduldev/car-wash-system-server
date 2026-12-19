@@ -64,6 +64,9 @@ router.post("/create-checkout-session", verifyToken, async (req, res) => {
   try {
     session = await stripe.checkout.sessions.create({
       mode: "payment",
+      // The signed-in user's email is already filled in on the Stripe
+      // payment page (they can still edit it there if needed).
+      customer_email: req.user.email,
       line_items: [
         {
           price_data: {
