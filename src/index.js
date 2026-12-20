@@ -10,6 +10,7 @@ import bookingsRoutes from "./modules/bookings/bookings.routes.js";
 import paymentsRoutes from "./modules/payments/payments.routes.js";
 import { stripeWebhook } from "./modules/payments/payments.webhook.js";
 import servicesRoutes from "./modules/services/services.routes.js";
+import usersRoutes from "./modules/users/users.routes.js";
 import { sendSuccess } from "./utils/response.js";
 
 const app = express();
@@ -33,6 +34,7 @@ app.get("/", (req, res) => sendSuccess(res, null, "Car wash API is running"));
 app.use("/services", servicesRoutes);
 app.use("/payments", paymentsRoutes);
 app.use("/bookings", bookingsRoutes);
+app.use("/users", usersRoutes);
 
 // ---------- 404 + error handling (must stay last) ----------
 app.use(notFoundHandler);
