@@ -22,7 +22,7 @@ The server verifies Better Auth JWTs (via JWKS from the client app) and loads th
 
 - **Server repository:** https://github.com/riaduldev/car-wash-system-server
 - **Client repository:** https://github.com/riaduldev/car-wash-system-client
-- **Live demo:** Not configured in this repository.
+- **Live demo:** https://car-wash-system-client.vercel.app
 
 ## Key Features
 
