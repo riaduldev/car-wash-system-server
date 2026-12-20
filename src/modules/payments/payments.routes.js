@@ -43,6 +43,23 @@ router.post("/create-checkout-session", verifyToken, async (req, res) => {
     throw new ApiError(400, "Service has an invalid price");
   }
 
+  // Ekjon user ek service er jonno ekbar i pay korte parbe:
+  // pending ba paid booking thakle notun checkout session banano hobe na.
+  const existingBooking = await bookingCollection.findOne({
+    userId: req.user.id,
+    serviceId: service._id.toString(),
+    paymentStatus: { $in: ["pending", "paid"] },
+  });
+
+  if (existingBooking) {
+    throw new ApiError(
+      409,
+      existingBooking.paymentStatus === "paid"
+        ? "You have already paid for this service."
+        : "You already have a pending payment for this service.",
+    );
+  }
+
   const now = new Date();
 
   // Simple booking document (see AGENTS.md for the field list).
